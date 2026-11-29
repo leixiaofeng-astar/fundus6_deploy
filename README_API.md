@@ -474,3 +474,13 @@ curl --fail-with-body -sS --max-time 120 "$API_BASE/api/v1/predict" \
   -F 'file=@samples/FOJ-1000_L.jpg' \
   -F 'thresholds={"dr":0.8}' -F 'iqa_threshold=0.67'
 ```
+
+## Windows customer package
+
+The self-contained customer CPU image embeds the same application and both model
+weights for Linux amd64 on Windows 11 Intel/AMD PCs. Direct docker run uses localhost:8056, requires no API key by default, and keeps data
+in fundus-ai-customer-data. API paths, seven threshold fields and CSV semantics
+are identical. Developer Compose above still defaults to port 5050 with a
+separate data volume. Customer PowerShell samples and load/start instructions
+are in docs/Fundus_AI_Windows_11_Deployment_Guide.docx inside
+the delivery ZIP; customers do not need source code or host model mounts.

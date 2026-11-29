@@ -229,7 +229,62 @@ metadata and do not provide tenant isolation.
 - Port conflict: change FUNDUS_PORT and use that port in API_BASE.
 - No model output: inspect container logs and run the real inference smoke test.
 
-Current changes were verified by native CPU real-model tests and Compose config
-validation. Docker Desktop was not running during this update; no new Docker
-image build or NVIDIA execution is claimed. Earlier CPU builds passed on Mac
-Docker. Rebuild on the target host to use these source changes.
+The self-contained customer CPU release was built as Linux amd64 and verified
+on Mac Docker Desktop through emulation: docker load, embedded models, real
+inference, seven thresholds, CSV, no-save behavior, previews and persistence
+after restart. A physical Windows 11 PC and NVIDIA GPU were not available; run
+the supplied acceptance commands on the customer PC. See VALIDATION.txt in the
+customer delivery package for the exact scope.
+
+
+## Windows customer image package
+
+Customer deployment is independent of Git, source code and configuration files.
+The self-contained CPU image embeds both model checkpoints and runs on Linux
+amd64 for Intel/AMD Windows 11 PCs. The customer ZIP contains only:
+
+```text
+fundus-ai-win11-cpu-amd64.tar
+Fundus_AI_Windows_11_Deployment_Guide.docx
+samples/FOJ-1000_L.jpg
+```
+
+Only the TAR is needed to run the application. The Word file provides the steps;
+the sample is optional for API testing and may be replaced by a customer's own
+image. No host Python, CUDA, model download or source build is needed. The image
+does not include existing uploaded images, results or credentials.
+
+After installing and starting Docker Desktop in WSL 2 / Linux container mode,
+extract the ZIP to C:\FundusAI and run in PowerShell, one command per line:
+
+```powershell
+Set-Location C:\FundusAI
+docker load --input .\fundus-ai-win11-cpu-amd64.tar
+docker run -d --name fundus-ai --platform linux/amd64 --pull never --restart unless-stopped --init -p 127.0.0.1:8056:8000 -e FUNDUS_AUTH_ENABLED=false -e FUNDUS_DEVICE=cpu -v fundus-ai-customer-data:/data fundus-ai:win11-cpu-20261129
+Start-Process "http://localhost:8056"
+curl.exe --fail-with-body -sS http://localhost:8056/health
+curl.exe --fail-with-body -sS --max-time 120 http://localhost:8056/api/v1/predict -F "file=@./samples/FOJ-1000_L.jpg"
+curl.exe --fail-with-body -sS http://localhost:8056/api/v1/reports/results.csv -o results.csv
+```
+
+The customer port is 8056; the developer Compose example elsewhere in this file
+uses 5050. Default customer testing needs no API key. Docker creates the
+fundus-ai-customer-data volume; retain it when removing/updating the container.
+Use docker stop fundus-ai and docker start fundus-ai for daily operation. Do not
+run docker run repeatedly to start the same named container.
+
+Maintainer build, verify and package commands:
+
+```bash
+python3 scripts/build_windows_package.py
+python3 scripts/verify_windows_package.py
+python3 scripts/finalize_windows_package.py
+```
+
+The build script constructs the amd64 runtime, stages only the two checkpoint
+binaries in an isolated build context, and exports fundus-ai:win11-cpu-20261129.
+The verifier exercises direct docker run without external configuration files.
+Supplier manifests, checksums and validation records are retained under
+release/internal/FundusAI_Windows11_CPU_20261129; they are not customer inputs and
+are not shipped in the minimal ZIP. Finalization enforces the three-file allowlist.
+The image itself is unchanged by this packaging simplification.

@@ -1,0 +1,7 @@
+# Customer image: runtime + the two explicitly staged local checkpoints.
+ARG BASE_IMAGE=fundus-ai:win11-runtime-20261129
+FROM ${BASE_IMAGE}
+USER root
+COPY --chown=10001:10001 weights/mermed6_ep41.pth /app/weights/mermed6_ep41.pth
+COPY --chown=10001:10001 fundus_IQA/eyeqc_class_model4vit_base_lr1e-06-AUC9988-3DB-statedict.pth /app/fundus_IQA/eyeqc_class_model4vit_base_lr1e-06-AUC9988-3DB-statedict.pth
+USER 10001:10001

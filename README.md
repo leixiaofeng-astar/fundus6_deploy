@@ -219,3 +219,13 @@ README_DOCKER.md for deployment and verification. English Word files are in docs
 The web threshold panel also exposes image quality (default 0.67), sent as the
 separate `iqa_threshold` API field and recorded in CSV. Poor-quality probability
 at or above the threshold marks the image ungradable; disease inference continues.
+
+## Windows customer delivery
+
+A self-contained Linux amd64 CPU image is available for Windows 11 Intel/AMD
+customers. Both model weights are embedded; customers load the supplied TAR and
+run the image directly without building source or installing Python.
+Customers use docker load and docker run, with no source checkout or config
+files. The customer package uses http://localhost:8056 and the volume
+fundus-ai-customer-data. See README_DOCKER.md and the simplified English
+`docs/Fundus_AI_Windows_11_Deployment_Guide.docx` for delivery and acceptance.

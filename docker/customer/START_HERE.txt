@@ -1,0 +1,4 @@
+Maintainer reference only. This text is not shipped in the minimal customer ZIP.
+The customer needs only the image TAR; the Word guide gives instructions and
+the sample image is optional. Run with docker load followed by docker run.
+See docs/Fundus_AI_Windows_11_Deployment_Guide.docx for the current procedure.

@@ -1,0 +1,33 @@
+name: fundus-ai-customer
+services:
+  api:
+    image: fundus-ai:win11-cpu-20261129
+    platform: linux/amd64
+    pull_policy: never
+    environment:
+      FUNDUS_DEVICE: cpu
+      FUNDUS_AUTH_ENABLED: ${FUNDUS_AUTH_ENABLED:-false}
+      FUNDUS_API_KEY: ${FUNDUS_API_KEY:-}
+      FUNDUS_DATA_DIR: /data
+      FUNDUS_MODEL_ROOT: /app
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    ports:
+      - "127.0.0.1:${FUNDUS_PORT:-8056}:8000"
+    volumes:
+      - fundus-data:/data
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+volumes:
+  fundus-data:
+    name: fundus-ai-customer-data
