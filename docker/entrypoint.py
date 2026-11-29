@@ -2,15 +2,19 @@
 import os
 from pathlib import Path
 import sys
+from fundus_api.settings import parse_auth_enabled
 
 
 def validate(environ):
     key = environ.get('FUNDUS_API_KEY', '')
-    if len(key.strip()) < 24 or key in ('replace-with-a-long-random-secret', 'set-a-private-random-secret'):
-        raise ValueError('Set FUNDUS_API_KEY to a private random secret of at least 24 characters. Enter this same value in the web UI API key field.')
-    bearer = environ.get('FUNDUS_BEARER_TOKEN', key)
-    if bearer and len(bearer.strip()) < 24:
-        raise ValueError('FUNDUS_BEARER_TOKEN must contain at least 24 characters when configured.')
+    enabled = parse_auth_enabled(environ.get('FUNDUS_AUTH_ENABLED', 'false'))
+    bearer = environ.get('FUNDUS_BEARER_TOKEN', '') or key
+    if enabled:
+        if not (key or bearer):
+            raise ValueError('Authentication enabled: set FUNDUS_API_KEY or FUNDUS_BEARER_TOKEN.')
+        for name, value in [('FUNDUS_API_KEY', key), ('FUNDUS_BEARER_TOKEN', bearer)]:
+            if value and (len(value.strip()) < 24 or value in ('replace-with-a-long-random-secret', 'set-a-private-random-secret')):
+                raise ValueError(name+' must be a private random secret of at least 24 characters when authentication is enabled.')
     device = environ.get('FUNDUS_DEVICE', 'cpu')
     if device not in ('cpu', 'cuda'):
         raise ValueError('Set FUNDUS_DEVICE to cpu or cuda.')

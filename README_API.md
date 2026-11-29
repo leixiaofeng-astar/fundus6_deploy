@@ -1,5 +1,86 @@
 # Fundus AI REST API 与演示网页
 
+## Default test mode and a complete seven threshold request
+
+Authentication is **disabled by default**: `FUNDUS_AUTH_ENABLED=false`. No API key
+or Authorization header is required for upload, prediction, preview or CSV
+export. `/api/v1/config` reports `auth_enabled=false`; the web key input is
+disabled and displays the test-mode message. A configured old key alone no
+longer enables authentication. Set the flag explicitly to true to require keys.
+The service still binds to loopback by default. Enable authentication explicitly
+when preparing the service for third-party access.
+
+Run from the project root. The following Bash example sets all six disease
+thresholds plus image quality, uploads one image and returns the saved AI result:
+
+```bash
+export API_BASE=http://127.0.0.1:5050
+curl --fail-with-body -sS --max-time 120 \
+  "$API_BASE/api/v1/predict" \
+  -F 'file=@samples/FOJ-1000_L.jpg' \
+  -F 'thresholds={"dr":0.377,"glaucoma":0.458,"amd":0.052,"myopia":0.063,"cataract":0.670,"dme":0.177}' \
+  -F 'iqa_threshold=0.67'
+```
+
+Use `http://127.0.0.1:8056` for the current Mac preview; Docker defaults to 5050.
+Replace the image path and values as needed. All thresholds must be finite and
+strictly between zero and one. Keep IQA in the separate `iqa_threshold` field,
+not inside the disease JSON. No image-ID registration step is needed.
+
+| Setting | Returned JSON field | CSV column |
+|---|---|---|
+| DR | `diseases.dr.threshold` | `dr_threshold` |
+| Glaucoma | `diseases.glaucoma.threshold` | `glaucoma_threshold` |
+| AMD | `diseases.amd.threshold` | `amd_threshold` |
+| Pathologic myopia | `diseases.myopia.threshold` | `myopia_threshold` |
+| Cataract | `diseases.cataract.threshold` | `cataract_threshold` |
+| DME | `diseases.dme.threshold` | `dme_threshold` |
+| Image quality | `quality.threshold` | `iqa_threshold` |
+
+For each disease `k`, JSON `diseases.k.probability` and `diseases.k.positive`
+correspond to CSV `k_probability` and `k_positive`. The server computes positive
+as probability >= threshold. Changing a threshold does not change raw model
+probability. JSON `quality.poor_quality_probability` corresponds to CSV
+`poor_quality_probability`; `quality.gradable` corresponds to `gradable`.
+An image is ungradable when poor_quality_probability >= iqa_threshold; a lower
+quality threshold is stricter. Ungradable images still return all six predictions.
+The returned `image_id` and `prediction_id` identify the matching CSV row.
+
+```bash
+curl --fail-with-body -sS "$API_BASE/api/v1/config"
+curl --fail-with-body -sS "$API_BASE/api/v1/reports/results.csv" -o results.csv
+```
+
+The CSV is `<FUNDUS_DATA_DIR>/results.csv`: native default `data/api/results.csv`,
+current Mac preview `/private/tmp/fundus-api-preview-data/results.csv`, Docker
+`/data/results.csv` in `fundus-ai_fundus-data`. Image bytes stay in UUID folders.
+Each successful prediction has a row; count distinct image IDs for uploads.
+The no-save endpoint accepts the same seven fields at `/api/v1/predict/no-save`
+but retains no image/result/CSV row. In test mode CSV export is also unauthenticated.
+
+### Opt in to API key authentication
+
+Native service: set both variables **before starting/restarting Uvicorn**:
+
+```bash
+export FUNDUS_AUTH_ENABLED=true
+export FUNDUS_API_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+```
+
+Docker: `python3 scripts/init_docker_env.py --enable-auth` writes true and creates
+or preserves a valid private key in `.env.docker`. Rebuild/recreate the container.
+Use `-H "Authorization: Bearer $TOKEN"` or `-H "X-API-Key: $TOKEN"` on prediction
+and CSV requests; set TOKEN to the effective server key. Without the flag, a key
+header is unnecessary. Config and health remain public even in protected mode.
+To disable an existing protected deployment, set FUNDUS_AUTH_ENABLED=false in
+its environment or `.env.docker` and restart/recreate it. Browser refresh alone
+does not change server authentication. Do not commit real keys.
+
+Legacy or historical authenticated examples below can still be used in
+protected mode. Their Authorization headers are optional in default test mode.
+There is no global threshold mutation API; overrides apply to the current request.
+
+
 ## Disease naming
 
 The JSON field `myopia` is displayed as **Pathologic myopia / 病理性近视**, matching the bilingual UI and English Word documents. Probability fields and threshold keys remain `myopia`; clients do not need a new field name.
@@ -13,13 +94,13 @@ The JSON field `myopia` is displayed as **Pathologic myopia / 病理性近视**,
 ```bash
 cd /Users/leixf/sunny/fundus6_deploy
 python -m pip install -r requirements-api.txt
-export FUNDUS_API_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-# 默认 Bearer Token 与 API Key 相同；保存并安全分发这个随机值。
+export FUNDUS_AUTH_ENABLED=false
+# 默认测试模式无需 API key；启用认证请设置 true 并配置密钥。
 export FUNDUS_DEVICE=cpu
 python -m uvicorn fundus_api.app:app --host 127.0.0.1 --port 5050 --workers 1 --limit-concurrency 8
 ```
 
-打开 http://127.0.0.1:5050/，选择图片，在 API Key 输入框填写服务端 `FUNDUS_API_KEY`，点击上传并分析。Swagger 为 `/docs`，OpenAPI 为 `/openapi.json`。Swagger 的 Authorize 支持 Bearer 或 X-API-Key。浏览器不需要 npm、CDN 或前端构建。
+打开 http://127.0.0.1:5050/，选择图片，默认无需填写 API Key，点击上传并分析。Swagger 为 `/docs`，OpenAPI 为 `/openapi.json`。Swagger 的 Authorize 支持 Bearer 或 X-API-Key。浏览器不需要 npm、CDN 或前端构建。
 
 环境变量：
 
@@ -28,14 +109,15 @@ python -m uvicorn fundus_api.app:app --host 127.0.0.1 --port 5050 --workers 1 --
 | `FUNDUS_MODEL_ROOT` | 本部署根目录，包含 infer.py、weights、fundus_IQA |
 | `FUNDUS_DEVICE` | 有 CUDA 时 cuda，否则 cpu |
 | `FUNDUS_DATA_DIR` | `<部署根目录>/data/api` |
-| `FUNDUS_API_KEY` | 未设置时为本地免认证演示；对外必须设置 |
+| `FUNDUS_AUTH_ENABLED` | 默认 false；true 时启用 API key/Bearer 认证 |
+| `FUNDUS_API_KEY` | 仅在认证启用时生效；默认无需填写 |
 | `FUNDUS_BEARER_TOKEN` | 默认等于 FUNDUS_API_KEY，可单独设置 |
 
 `.env.api.example` 仅是示例，不自动读取。模型在启动时加载一次，加载失败则服务无法启动。模型调用由锁串行保护，CPU/GPU 都用一个 worker，避免重复占用模型内存。
 
 ## 接口
 
-所有 `/api/v1/*` 接口使用 `Authorization: Bearer <token>` 或 `X-API-Key: <key>`。
+默认关闭认证；开启 `FUNDUS_AUTH_ENABLED=true` 后，除公开的 `GET /api/v1/config` 外，所有 `/api/v1/*` 接口使用 `Authorization: Bearer <token>` 或 `X-API-Key: <key>`。
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
@@ -44,11 +126,13 @@ python -m uvicorn fundus_api.app:app --host 127.0.0.1 --port 5050 --workers 1 --
 | GET | `/api/v1/prediction/{id}` | 取回兼容接口完整结果 |
 | POST | `/api/v1/images` | 新接口：multipart 二进制 `file`，返回 `image_id` |
 | GET | `/api/v1/images/{image_id}` | 图片元数据 |
-| GET | `/api/v1/images/{image_id}/preview` | 已转换的 PNG，需认证 |
+| GET | `/api/v1/images/{image_id}/preview` | 已转换的 PNG；认证随开关生效 |
 | POST | `/api/v1/predictions` | 新接口：单眼 ID 推理，可覆盖疾病及 IQA 阈值 |
 | GET | `/api/v1/predictions/{prediction_id}` | 取回单眼结果 |
 | POST | `/api/v1/predict/no-save` | 上传即推理，不持久保存图片/结果，不申请 ID |
 | POST | `/api/v1/predict` | 一步上传 `file` 并返回模型输出，无需申请 ID |
+| GET | `/api/v1/config` | 公开读取默认疾病阈值及 IQA 阈值，不修改设置 |
+| GET | `/api/v1/reports/results.csv` | 认证下载所有持久上传及预测记录 |
 | GET | `/health` | 模型加载成功后返回 ready |
 
 ### Word 兼容示例
@@ -181,7 +265,7 @@ export TOKEN='the-configured-service-credential'
 bash scripts/smoke_test_api.sh
 ```
 
-The script checks readiness, authenticated file upload, IQA, all six disease heads, and decision consistency. Exit 0 means IQA and all six disease outputs passed validation. Ungradable images still return all six outputs and print a quality warning; request or validation failures return a nonzero exit. Set IMAGE to use another image and PYTHON to select a Python executable if required.
+The script checks readiness, file upload (with optional authentication), IQA, all six disease heads, and decision consistency. Exit 0 means IQA and all six disease outputs passed validation. Ungradable images still return all six outputs and print a quality warning; request or validation failures return a nonzero exit. Set IMAGE to use another image and PYTHON to select a Python executable if required.
 
 ## Docker deployment and API keys
 
@@ -196,7 +280,7 @@ docker compose --env-file .env.docker \
   -f compose.yaml -f compose.gpu.yaml up -d --build --wait
 ```
 
-The web UI API key is the exact `FUNDUS_API_KEY` configured on that server, without a `Bearer ` prefix. For Docker, read the value in the private `.env.docker` file. The existing temporary 8056 preview uses `local-preview-key`; that is a separate service credential and should not be used for the Docker deployment.
+Default test mode, including the current 8056 preview, needs no key. When FUNDUS_AUTH_ENABLED=true, the UI uses the exact FUNDUS_API_KEY configured for that deployment without a Bearer prefix. The former preview key is inactive while the flag is false.
 
 
 ## Advisory image quality and raw response
@@ -247,3 +331,146 @@ docker compose --env-file .env.docker \
   -f compose.yaml -f compose.gpu.yaml up -d --build --wait
 ```
 
+
+## Editable web thresholds and retained upload CSV
+
+The web page has an English/Chinese **Threshold settings** panel, expanded by default below the API key and above the image preview. It reads the
+six disease defaults from `GET /api/v1/config` (public, no model loading), initially
+`dr=0.377`, `glaucoma=0.458`, `amd=0.052`, `myopia=0.063`, `cataract=0.670`,
+`dme=0.177`. Defaults are defined once in `fundus_api/settings.py` and remain
+importable from `fundus_api/models.py`. **Restore server defaults** reloads these
+values. Browser settings are retained in localStorage when available; API keys
+are never placed there. Each analysis submits its own thresholds. This does not
+modify defaults for other callers, model weights, probabilities or past results.
+Thresholds are strictly between zero and one; positive means probability >=
+threshold. Thresholds remain hidden in the main results table and quality banner.
+
+Both upload endpoints now accept optional multipart fields `thresholds` (a JSON
+object) and `iqa_threshold` (default 0.67). Omitting them preserves default behavior.
+Validation occurs before a persistent upload is registered. The existing JSON
+`POST /api/v1/predictions` threshold overrides still work.
+
+```bash
+export API_BASE=http://127.0.0.1:5050
+export TOKEN='your-configured-server-key'
+curl --fail-with-body -sS "$API_BASE/api/v1/predict" \
+  -H "Authorization: Bearer $TOKEN" \
+  -F 'file=@samples/FOJ-1000_L.jpg' \
+  -F 'thresholds={"dr":0.8,"glaucoma":0.458,"amd":0.052,"myopia":0.063,"cataract":0.670,"dme":0.177}'
+```
+
+Every accepted **persistent** upload and successful prediction is included in
+`results.csv` under `FUNDUS_DATA_DIR`. Default native path:
+`data/api/results.csv`; the current Mac preview uses
+`/private/tmp/fundus-api-preview-data/results.csv`. Docker uses
+`/data/results.csv` in its existing persistent volume. Image bytes stay in UUID
+subdirectories; the CSV contains relative image paths, original filename, upload
+and prediction timestamps (UTC), IDs, file size/hash, IQA fields, model versions,
+and all six disease probabilities, actual thresholds and positive flags.
+Probabilities are raw numbers in [0,1], not percentages; flags are True/False.
+UTF-8 with BOM supports Chinese filenames in Excel. Formula-like filenames are
+prefixed with an apostrophe for safe spreadsheet viewing; original metadata is
+unchanged.
+
+- One row per saved prediction; repeat predictions of the same image retain
+  separate IDs/rows and their individual thresholds.
+- A saved upload without a successful prediction has one row with
+  `status=uploaded_without_prediction` and blank prediction fields. This includes
+  images awaiting prediction or awaiting retry after inference failure. Rejected
+  uploads are not counted. This CSV is an upload/result inventory, not an HTTP
+  request or failed-inference-attempt audit log.
+- Count **distinct `image_id`** values for accepted upload count; count nonempty
+  `prediction_id` values for successful prediction count. Uploading the same file
+  twice creates two image IDs. Do not count CSV rows as unique images.
+- `/api/v1/predict/no-save` remains outside this inventory: no image, prediction,
+  filename or CSV row is retained. Use the persistent endpoint for traceability.
+- SQLite remains the source of truth. The CSV snapshot is atomically refreshed
+  after uploads/results and reconstructed at startup, including historical
+  database records. Refresh failures are logged and do not erase database records;
+  restart or download to rebuild. Do not edit the generated CSV as a database.
+  Snapshot generation scans retained rows, so very large deployments should
+  budget export time/storage and use the database for large-scale reporting.
+
+Use **Download results CSV** at the page footer (with the configured API key), or:
+
+```bash
+curl --fail-with-body -sS "$API_BASE/api/v1/reports/results.csv" \
+  -H "Authorization: Bearer $TOKEN" -o results.csv
+```
+
+When authentication is enabled, the download endpoint uses the same credential as inference; in default test mode no credential is needed. It
+rebuilds a consistent snapshot, and does not include the API key. Keep the data
+root and SQLite/image directories together when backing up. A restart retains
+history only when the same data root/volume is used.
+
+
+### Threshold REST API command reference
+
+`GET /api/v1/config` reads server defaults and requires no credential. It returns
+`thresholds` for the six disease keys and `iqa_threshold=0.67`. There is **no
+POST/PUT/PATCH global threshold settings API**. Web changes are per-browser,
+per-request overrides. To change server defaults for all callers that omit
+thresholds, edit `fundus_api/settings.py` and restart the native service or
+rebuild/recreate Docker. A browser's retained overrides continue to apply until
+**Restore server defaults** is selected.
+
+Run Bash examples from the project root. Docker/native deployment normally uses
+5050; set API_BASE=http://127.0.0.1:8056 for the Mac preview, or the deployed server
+URL. TOKEN must match that specific deployment; it is not returned by config.
+
+```bash
+export API_BASE=http://127.0.0.1:5050
+export TOKEN='your-configured-server-key'
+# Read defaults; this request changes nothing.
+curl --fail-with-body -sS "$API_BASE/api/v1/config"
+# Upload and persist a prediction with a DR override; other diseases use defaults.
+curl --fail-with-body -sS --max-time 120 "$API_BASE/api/v1/predict" \
+  -H "Authorization: Bearer $TOKEN" \
+  -F 'file=@samples/FOJ-1000_L.jpg' -F 'thresholds={"dr":0.8}'
+# Same override without retained image/result/CSV data.
+curl --fail-with-body -sS --max-time 120 "$API_BASE/api/v1/predict/no-save" \
+  -H "Authorization: Bearer $TOKEN" \
+  -F 'file=@samples/FOJ-1000_L.jpg' -F 'thresholds={"dr":0.8}'
+```
+
+For an existing image ID, replace the UUID placeholder with the `image_id` from
+`POST /api/v1/images`. Each call saves a new prediction with its own thresholds:
+
+```bash
+curl --fail-with-body -sS --max-time 120 "$API_BASE/api/v1/predictions" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"image_id":"REPLACE_WITH_IMAGE_UUID","thresholds":{"dr":0.8},"iqa_threshold":0.67}'
+```
+
+A response's `diseases.dr.threshold` is 0.8 and `positive` is computed by the
+server from `probability >= 0.8`. Probability itself is unchanged by the threshold.
+Changing IQA threshold affects the quality classification, not whether disease
+inference runs. Invalid disease names, non-finite numbers or thresholds outside
+the open interval (0,1) return HTTP 422. The UI exposes the six disease thresholds and the image-quality threshold.
+The latter is sent as the separate multipart iqa_threshold field, not as a disease key.
+
+The English Word API guide and system design now have prominent threshold/CSV
+chapters and the same CPU/GPU update commands. The Windows guide includes
+PowerShell versions using `curl.exe`. Existing API keys and data volumes must be
+preserved during updates. These documentation changes do not deploy a remote host.
+
+
+### Image quality threshold in the web application
+
+The expanded threshold panel includes **Image quality (poor-quality probability)**
+(default 0.67), with English/Chinese labels. Like disease settings, it is retained
+in the current browser and restored by **Restore server defaults**. The next
+upload submits it as multipart `iqa_threshold`; it is not included in the disease
+`thresholds` JSON object. Existing stored disease settings remain compatible.
+
+An image is ungradable when `poor_quality_probability >= iqa_threshold`. Lowering
+this threshold is stricter. Disease predictions still run for ungradable images.
+The exact applied value is included in `quality.threshold` and the CSV
+`iqa_threshold` column; it stays hidden in the main result banner/table.
+
+```bash
+curl --fail-with-body -sS --max-time 120 "$API_BASE/api/v1/predict" \
+  -H "Authorization: Bearer $TOKEN" \
+  -F 'file=@samples/FOJ-1000_L.jpg' \
+  -F 'thresholds={"dr":0.8}' -F 'iqa_threshold=0.67'
+```

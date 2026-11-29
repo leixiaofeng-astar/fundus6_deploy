@@ -16,14 +16,16 @@ import os
 import sqlite3
 import re
 import unicodedata
-from tempfile import TemporaryDirectory
+import csv
+from tempfile import TemporaryDirectory, NamedTemporaryFile
 
-from fastapi import FastAPI, Depends, File, HTTPException, Request, Security, UploadFile
+from fastapi import FastAPI, Depends, File, Form, HTTPException, Request, Security, UploadFile
 from fastapi.security import APIKeyHeader, HTTPBearer
-from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field, field_validator, ValidationError
 from starlette.concurrency import run_in_threadpool
 from .imaging import read_image
+from .settings import DISEASES, THRESHOLDS, parse_auth_enabled
 
 LOG = logging.getLogger(__name__)
 MAX_UPLOAD = 20 * 1024 * 1024
@@ -199,6 +201,68 @@ class Store:
                 CREATE INDEX IF NOT EXISTS predictions_image ON predictions(image_id);
                 CREATE TABLE IF NOT EXISTS submissions (id TEXT PRIMARY KEY, result TEXT NOT NULL);
             ''')
+        # Rebuild from the durable database, including uploads from older versions.
+        self.export_csv()
+
+    def export_csv(self):
+        """Atomic snapshot, serialized across processes by SQLite's write lock."""
+        fields = ['image_id', 'filename', 'uploaded_at', 'original_path', 'image_path',
+                  'size_bytes', 'sha256', 'prediction_id', 'predicted_at', 'status',
+                  'gradable', 'poor_quality_probability', 'iqa_threshold', 'quality_score',
+                  'model_version', 'iqa_version']
+        fields += [f'{name}_{field}' for name in DISEASES for field in ('probability', 'threshold', 'positive')]
+        # A write lock keeps simultaneous snapshot writers ordered, even with multiple workers.
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            output = io.StringIO(newline='')
+            writer = csv.DictWriter(output, fieldnames=fields)
+            writer.writeheader()
+            for metadata, result in db.execute('''SELECT i.metadata, p.result FROM images i
+                    LEFT JOIN predictions p ON p.image_id=i.id ORDER BY i.rowid, p.rowid'''):
+                image = json.loads(metadata)
+                prediction = json.loads(result) if result else {}
+                quality = prediction.get('quality') or {}
+                image_id = image['image_id']
+                row = {'image_id': image_id, 'filename': image.get('filename', ''),
+                       'uploaded_at': image.get('created_at', ''),
+                       'original_path': f"{image_id}/{image.get('stored_original_filename', 'original')}",
+                       'image_path': f"{image_id}/{image.get('stored_image_filename', 'image.png')}",
+                       'size_bytes': image.get('size_bytes', ''), 'sha256': image.get('sha256', ''),
+                       'prediction_id': prediction.get('prediction_id', ''),
+                       'predicted_at': prediction.get('created_at', ''),
+                       'status': prediction.get('status', 'uploaded_without_prediction'),
+                       'gradable': quality.get('gradable', ''),
+                       'poor_quality_probability': quality.get('poor_quality_probability', ''),
+                       'iqa_threshold': quality.get('threshold', ''), 'quality_score': quality.get('quality_score', ''),
+                       'model_version': prediction.get('model_version', ''), 'iqa_version': prediction.get('iqa_version', '')}
+                for name, item in (prediction.get('diseases') or {}).items():
+                    if name in DISEASES:
+                        for field in ('probability', 'threshold', 'positive'):
+                            row[f'{name}_{field}'] = item.get(field, '')
+                # Neutralize formula-like user filenames for spreadsheet consumers.
+                if row['filename'].lstrip().startswith(('=', '+', '-', '@')):
+                    row['filename'] = "'" + row['filename']
+                writer.writerow(row)
+            content = output.getvalue().encode('utf-8-sig')
+            temporary = None
+            try:
+                with NamedTemporaryFile(dir=self.root, prefix='.results-', suffix='.tmp', delete=False) as file:
+                    temporary = Path(file.name)
+                    file.write(content)
+                    file.flush()
+                    os.fsync(file.fileno())
+                os.replace(temporary, self.root / 'results.csv')
+            finally:
+                if temporary and temporary.exists():
+                    temporary.unlink()
+            return content
+
+    def refresh_csv(self):
+        try:
+            self.export_csv()
+        except Exception:
+            # Database writes remain valid. Export can be retried or rebuilt on restart.
+            LOG.exception('CSV snapshot refresh failed; database records remain available')
 
     @contextmanager
     def db(self):
@@ -242,6 +306,7 @@ class Store:
                 metadata.update(extra)
             with self.db() as db:
                 db.execute('INSERT INTO images VALUES (?,?)', (image_id, json.dumps(metadata)))
+            self.refresh_csv()
             return metadata
         except BaseException:
             for file in directory.iterdir():
@@ -255,6 +320,7 @@ class Store:
         with self.db() as db:
             db.execute('INSERT INTO predictions VALUES (?,?,?)',
                        (result['prediction_id'], result['image_id'], json.dumps(result, allow_nan=False)))
+        self.refresh_csv()
 
     def result(self, prediction_id):
         with self.db() as db:
@@ -268,9 +334,12 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def create_app(model_service=None, data_dir=None, api_key=None):
+def create_app(model_service=None, data_dir=None, api_key=None, auth_enabled=None):
     key = api_key if api_key is not None else os.getenv('FUNDUS_API_KEY', '')
-    bearer = os.getenv('FUNDUS_BEARER_TOKEN', key)
+    bearer = os.getenv('FUNDUS_BEARER_TOKEN', '') or key
+    enabled = parse_auth_enabled(os.getenv('FUNDUS_AUTH_ENABLED', 'false') if auth_enabled is None else auth_enabled)
+    if enabled and not (key.strip() or bearer.strip()):
+        raise ValueError('Authentication enabled: configure FUNDUS_API_KEY or FUNDUS_BEARER_TOKEN')
 
     @asynccontextmanager
     async def lifespan(app):
@@ -290,7 +359,7 @@ def create_app(model_service=None, data_dir=None, api_key=None):
     bearer_scheme = HTTPBearer(auto_error=False)
 
     def authenticate(request: Request, api_key_header=Security(api_key_scheme), bearer_header=Security(bearer_scheme)):
-        if key or bearer:
+        if enabled:
             supplied = request.headers.get('x-api-key', '')
             authorization = request.headers.get('authorization', '')
             parts = authorization.split(' ', 1)
@@ -322,6 +391,22 @@ def create_app(model_service=None, data_dir=None, api_key=None):
     def health():
         return {'status': 'ready', 'models_loaded': True}
 
+    @app.get('/api/v1/config', summary='Read default disease thresholds')
+    def configuration():
+        return {'thresholds': THRESHOLDS, 'iqa_threshold': 0.67, 'auth_enabled': enabled}
+
+    @app.get('/api/v1/reports/results.csv', dependencies=auth, summary='Download all retained uploads and prediction results')
+    def results_csv():
+        return Response(app.state.store.export_csv(), media_type='text/csv', headers={
+            'Content-Disposition': 'attachment; filename="results.csv"', 'Cache-Control': 'no-store'})
+
+    def upload_options(thresholds, iqa_threshold):
+        try:
+            values = json.loads(thresholds)
+            return PredictRequest(image_id=UUID(int=0), thresholds=values, iqa_threshold=iqa_threshold)
+        except (ValueError, TypeError, ValidationError) as error:
+            raise HTTPException(422, 'Invalid thresholds: use a JSON object with known disease names and values strictly between 0 and 1') from error
+
     @app.post('/api/v1/images', status_code=201, response_model=ImageInfo, dependencies=auth)
     def upload_image(file: UploadFile = File(...)):
         return app.state.store.upload(file)
@@ -343,14 +428,23 @@ def create_app(model_service=None, data_dir=None, api_key=None):
         return app.state.store.result(prediction_id)
 
     @app.post('/api/v1/predict', response_model=PredictionResult, dependencies=auth)
-    def upload_and_predict(file: UploadFile = File(...)):
+    def upload_and_predict(file: UploadFile = File(...), thresholds: str = Form('{}'),
+                           iqa_threshold: float = Form(0.67, gt=0, lt=1, allow_inf_nan=False)):
+        try:
+            options = upload_options(thresholds, iqa_threshold)
+        except HTTPException:
+            file.file.close()
+            raise
         image = app.state.store.upload(file)
-        return predict(PredictRequest(image_id=image['image_id']))
+        options.image_id = UUID(image['image_id'])
+        return predict(options)
 
     @app.post('/api/v1/predict/no-save', response_model=TransientPredictionResult, dependencies=auth,
               summary='Upload and infer without persistent images, IDs or database records')
-    def upload_and_predict_no_save(file: UploadFile = File(...)):
+    def upload_and_predict_no_save(file: UploadFile = File(...), thresholds: str = Form('{}'),
+                                   iqa_threshold: float = Form(0.67, gt=0, lt=1, allow_inf_nan=False)):
         try:
+            options = upload_options(thresholds, iqa_threshold)
             # No Store upload/save calls. Temporary working files are removed on
             # success, decoding error, inference error or validation error.
             with TemporaryDirectory(prefix='fundus-inference-') as temporary:
@@ -359,7 +453,7 @@ def create_app(model_service=None, data_dir=None, api_key=None):
                 write_upload(file, original_path)
                 normalize_upload(original_path, image_path)
                 try:
-                    output = app.state.models.predict(image_path, {}, 0.67)
+                    output = app.state.models.predict(image_path, options.thresholds, options.iqa_threshold)
                     return TransientPredictionResult.model_validate({
                         **output, 'image_id': None, 'prediction_id': None,
                         'saved': False, 'filename': upload_names(file.filename)[0], 'created_at': now()

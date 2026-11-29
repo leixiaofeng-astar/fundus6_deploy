@@ -9,10 +9,9 @@ from torch import nn
 from timm import create_model
 from torchvision import transforms
 from .imaging import read_image
+from .settings import DISEASES, THRESHOLDS
 
 ROOT = Path(os.getenv('FUNDUS_MODEL_ROOT', Path(__file__).resolve().parents[1]))
-DISEASES = ('dr', 'glaucoma', 'amd', 'myopia', 'cataract', 'dme')
-THRESHOLDS = {'dr': 0.377, 'glaucoma': 0.458, 'amd': 0.052, 'myopia': 0.063, 'cataract': 0.670, 'dme': 0.177}
 
 
 def threshold_value(value):

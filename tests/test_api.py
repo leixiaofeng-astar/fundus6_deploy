@@ -1,4 +1,5 @@
 import base64
+import csv
 import io
 import json
 from pathlib import Path
@@ -32,10 +33,98 @@ def image_bytes():
 
 
 class APITests(unittest.TestCase):
+    def test_default_auth_disabled_and_explicit_enabled(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory, patch.dict('os.environ', {'FUNDUS_AUTH_ENABLED':'false','FUNDUS_API_KEY':'ignored-old-key'}):
+            with TestClient(create_app(self.models, directory)) as client:
+                self.assertFalse(client.get('/api/v1/config').json()['auth_enabled'])
+                response=client.post('/api/v1/predict', files={'file':('eye.jpg',image_bytes())},
+                    data={'thresholds':json.dumps({'dr':0.3,'glaucoma':0.458,'amd':0.052,'myopia':0.063,'cataract':0.670,'dme':0.177}), 'iqa_threshold':'0.8'})
+                self.assertEqual(response.status_code,200,response.text)
+                self.assertEqual(response.json()['quality']['threshold'],0.8)
+                self.assertEqual(client.get('/api/v1/reports/results.csv').status_code,200)
+        with patch.dict('os.environ',{'FUNDUS_API_KEY':'','FUNDUS_BEARER_TOKEN':''}):
+            with self.assertRaises(ValueError):create_app(self.models,self.temp.name,auth_enabled=True)
+        with patch.dict('os.environ',{'FUNDUS_AUTH_ENABLED':'invalid'}):
+            with self.assertRaises(ValueError):create_app(self.models,self.temp.name)
+        self.assertTrue(self.client.get('/api/v1/config').json()['auth_enabled'])
+
+    def report(self):
+        response = self.client.get('/api/v1/reports/results.csv', headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        return list(csv.DictReader(io.StringIO(response.content.decode('utf-8-sig'))))
+
+    def test_multipart_thresholds_and_validation_before_storage(self):
+        from fundus_api.settings import THRESHOLDS
+        self.assertEqual(self.client.get('/api/v1/config').json()['thresholds'], THRESHOLDS)
+        for route in ['/api/v1/predict', '/api/v1/predict/no-save']:
+            response = self.client.post(route, headers=self.headers, files={'file': ('eye.jpg', image_bytes())},
+                data={'thresholds': json.dumps({'dr': 0.3}), 'iqa_threshold': '0.8'})
+            self.assertEqual(response.status_code, 200, response.text)
+            result = response.json()
+            self.assertEqual(result['diseases']['dr']['threshold'], 0.3)
+            self.assertFalse(result['diseases']['dr']['positive'])
+            self.assertEqual(result['quality']['threshold'], 0.8)
+            before = self.report()
+            for invalid in ['bad json', '[]', 'null', '{"unknown":0.2}', '{"dr":0}', '{"dr":1}', '{"dr":NaN}']:
+                response = self.client.post(route, headers=self.headers, files={'file': ('eye.jpg', image_bytes())},
+                    data={'thresholds': invalid})
+                self.assertEqual(response.status_code, 422, response.text)
+            self.assertEqual(self.report(), before)
+
+    def test_csv_tracks_uploads_repeated_predictions_and_restart(self):
+        self.assertEqual(self.client.get('/api/v1/reports/results.csv').status_code, 401)
+        self.assertEqual(self.report(), [])
+        image_id = self.upload()
+        rows = self.report()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['status'], 'uploaded_without_prediction')
+        self.assertEqual(rows[0]['filename'], 'eye.jpg')
+        self.assertTrue((Path(self.temp.name)/rows[0]['original_path']).exists())
+        for threshold in [0.1, 0.3]:
+            response = self.client.post('/api/v1/predictions', headers=self.headers,
+                json={'image_id':image_id, 'thresholds':{'dr':threshold}})
+            self.assertEqual(response.status_code, 200)
+        self.models.gradable = False
+        response = self.client.post('/api/v1/predict', headers=self.headers,
+            files={'file': ('图像,one.jpg', image_bytes())})
+        self.assertEqual(response.status_code, 200)
+        rows = self.report()
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(len({r['image_id'] for r in rows}), 2)
+        self.assertEqual([r['dr_threshold'] for r in rows[:2]], ['0.1', '0.3'])
+        self.assertEqual([r['dr_positive'] for r in rows[:2]], ['True', 'False'])
+        self.assertEqual(rows[-1]['filename'], '图像,one.jpg')
+        self.assertEqual(rows[-1]['status'], 'ungradable')
+        self.assertEqual(rows[-1]['gradable'], 'False')
+        self.assertTrue(rows[-1]['dr_probability'])
+        snapshot = (Path(self.temp.name)/'results.csv').read_bytes()
+        response = self.client.post('/api/v1/predict/no-save', headers=self.headers,
+            files={'file':('private.jpg',image_bytes())})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual((Path(self.temp.name)/'results.csv').read_bytes(), snapshot)
+        (Path(self.temp.name)/'results.csv').unlink()
+        with TestClient(create_app(self.models,self.temp.name,'secret',auth_enabled=True)) as client:
+            rebuilt = client.get('/api/v1/reports/results.csv', headers=self.headers)
+            self.assertEqual(rebuilt.content, snapshot)
+
+    def test_csv_concurrent_uploads_and_formula_filename(self):
+        from concurrent.futures import ThreadPoolExecutor
+        def upload(_):
+            return self.client.post('/api/v1/images',headers=self.headers,
+                files={'file':('=1+1.jpg',image_bytes())})
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            responses=list(pool.map(upload,range(8)))
+        self.assertTrue(all(r.status_code==201 for r in responses))
+        rows=self.report()
+        self.assertEqual(len(rows),8)
+        self.assertEqual(len({r['image_id'] for r in rows}),8)
+        self.assertTrue(all(r['filename'].startswith("'") for r in rows))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.models = FakeModels()
-        self.app = create_app(self.models, self.temp.name, 'secret')
+        self.app = create_app(self.models, self.temp.name, 'secret',auth_enabled=True)
         self.client = TestClient(self.app)
         self.client.__enter__()
         self.headers = {'Authorization': 'Bearer secret'}
@@ -60,7 +149,7 @@ class APITests(unittest.TestCase):
         result = response.json()
         self.assertFalse(result['diseases']['dr']['positive'])
         self.assertEqual(self.client.get(f'/api/v1/images/{image_id}/preview', headers=self.headers).status_code, 200)
-        with TestClient(create_app(self.models, self.temp.name, 'secret')) as restarted:
+        with TestClient(create_app(self.models, self.temp.name, 'secret',auth_enabled=True)) as restarted:
             self.assertEqual(restarted.get(f"/api/v1/predictions/{result['prediction_id']}", headers=self.headers).json(), result)
 
     def test_invalid_image_cleans_files(self):

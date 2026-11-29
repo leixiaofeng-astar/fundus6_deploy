@@ -3,7 +3,8 @@
 # TOKEN=your-service-key bash scripts/smoke_test_api.sh
 set -euo pipefail
 : "${API_BASE:=http://127.0.0.1:5050}"
-: "${TOKEN:?Set TOKEN to the configured service credential}"
+headers=()
+if [[ -n "${TOKEN:-}" ]]; then headers=(-H "Authorization: Bearer $TOKEN"); fi
 : "${IMAGE:=samples/FOJ-1000_L.jpg}"
 : "${PYTHON:=python}"
 API_BASE="${API_BASE%/}"
@@ -18,7 +19,7 @@ response_file=$(mktemp)
 trap 'rm -f "$response_file"' EXIT
 curl --fail-with-body --silent --show-error --connect-timeout 10 \
   --max-time 120 "$API_BASE/api/v1/predict" \
-  -H "Authorization: Bearer $TOKEN" -F "file=@$IMAGE" \
+  ${headers[@]+"${headers[@]}"} -F "file=@$IMAGE" \
   --output "$response_file"
 "$PYTHON" - "$response_file" <<'PY'
 import json, math, sys
@@ -39,5 +40,5 @@ for name, item in result['diseases'].items():
     p, threshold = item['probability'], item['threshold']
     assert math.isfinite(p) and 0 <= p <= 1, name
     assert item['positive'] == (p >= threshold), name
-print('PASS: authenticated upload, IQA and all six disease outputs are valid.')
+print('PASS: upload, IQA and all six disease outputs are valid.')
 PY

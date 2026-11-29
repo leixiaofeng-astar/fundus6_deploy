@@ -28,7 +28,7 @@ if baseline:
             for name, item in result.items():
                 assert abs(item['probability'] - float(row['p_'+name])) < 2e-6, (name, row['image'])
 with tempfile.TemporaryDirectory() as data:
-    with TestClient(create_app(service, data, 'test-secret')) as client:
+    with TestClient(create_app(service, data, 'test-secret',auth_enabled=True)) as client:
         headers = {'Authorization': 'Bearer test-secret'}
         ids = []
         for sample in samples:
@@ -41,12 +41,27 @@ with tempfile.TemporaryDirectory() as data:
             'models': ['qc','dr','glaucoma','amd','myopia','cataract','dme']})
         assert response.status_code == 200, response.text
         print(json.dumps(response.json(), indent=2))
-        response = client.post('/api/v1/predict', headers=headers, files={'file': (samples[0].name, samples[0].read_bytes())})
+        response = client.post('/api/v1/predict', headers=headers,
+            data={'thresholds': json.dumps({'dr': 0.99}), 'iqa_threshold': '0.001'},
+            files={'file': (samples[0].name, samples[0].read_bytes())})
         assert response.status_code == 200, response.text
         assert len(response.json()['diseases']) == 6
         saved_output = response.json()
+        assert saved_output['diseases']['dr']['threshold'] == 0.99
+        assert saved_output['quality']['threshold'] == 0.001
+        assert saved_output['status'] == 'ungradable'
+        report = client.get('/api/v1/reports/results.csv', headers=headers)
+        assert report.status_code == 200
+        rows = list(csv.DictReader(report.content.decode('utf-8-sig').splitlines()))
+        saved_row = next(row for row in rows if row['prediction_id'] == saved_output['prediction_id'])
+        assert saved_row['dr_threshold'] == '0.99'
+        assert saved_row['iqa_threshold'] == '0.001'
+        for name, item in saved_output['diseases'].items():
+            assert float(saved_row[name+'_probability']) == item['probability']
+        csv_before = (Path(data)/'results.csv').read_bytes()
         before = sorted(str(p.relative_to(data)) for p in Path(data).rglob('*'))
         response = client.post('/api/v1/predict/no-save', headers=headers,
+            data={'thresholds': json.dumps({'dr': 0.99}), 'iqa_threshold': '0.001'},
             files={'file': (samples[0].name, samples[0].read_bytes())})
         assert response.status_code == 200, response.text
         transient = response.json()
@@ -54,4 +69,5 @@ with tempfile.TemporaryDirectory() as data:
         assert transient['diseases'] == saved_output['diseases']
         assert transient['quality'] == saved_output['quality']
         assert sorted(str(p.relative_to(data)) for p in Path(data).rglob('*')) == before
+        assert (Path(data)/'results.csv').read_bytes() == csv_before
         print('Real-model persisted and no-save API integration: passed')

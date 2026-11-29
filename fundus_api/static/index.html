@@ -6,14 +6,14 @@
 <title>Fundus AI · Image analysis</title>
 <style>
 :root{font-family:system-ui,-apple-system,sans-serif;color:#182f42;background:#f0f5f7}body{margin:0}main{max-width:1120px;margin:40px auto;padding:0 24px}header{display:flex;align-items:center;gap:14px}header b{background:#077e83;color:white;border-radius:14px;padding:14px;font-size:22px}header .heading{flex:1}h1{font-size:28px;margin:0}p{color:#587082;line-height:1.7}.language{min-width:115px}.language label{margin:0 0 5px;font-size:13px}select{background:white;color:#182f42;padding:9px;border:1px solid #c9d6dd;border-radius:8px;font:inherit}.grid{display:grid;grid-template-columns:350px minmax(0,1fr);gap:24px;margin-top:26px}.card{background:white;padding:26px;border:1px solid #d9e4e9;border-radius:18px}h2{font-size:21px}label{display:block;font-weight:600;margin:15px 0 8px}input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #c9d6dd;border-radius:8px}button{background:#087e83;color:white;border:0;border-radius:9px;padding:14px;width:100%;font-size:16px;margin-top:20px;cursor:pointer}button:disabled{opacity:.5;cursor:wait}img{width:100%;max-height:260px;object-fit:contain;margin-top:18px;border-radius:10px}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:14px 7px;border-bottom:1px solid #e6ecef}th{color:#587082}td:first-child{width:58%}.positive{color:#a74b10;font-weight:700}.negative{color:#087e83}.quality{padding:16px;background:#edf7f6;border-radius:10px;margin:18px 0;line-height:1.7}.quality.poor{background:#fff2e6;border-left:5px solid #bf6512;color:#834209;font-weight:600}.quality-warning{color:#834209;background:#fff8ef;padding:12px 16px;border-radius:8px}.preview-frame{position:relative}.preview-frame.ungradable img{outline:3px solid #bf6512;outline-offset:2px}.preview-badge{position:absolute;top:28px;right:8px;background:#984509;color:white;padding:6px 10px;border-radius:6px;font-size:13px;font-weight:700}.footer-links{display:flex;align-items:center;gap:28px;flex-wrap:wrap;margin-top:18px}.footer-action{background:none;border:0;padding:0;margin:0;width:auto;color:#087e83;font:inherit;text-decoration:underline;cursor:pointer}.api-response{margin-top:20px;background:white;border:1px solid #d9e4e9;border-radius:12px;padding:20px}.api-response pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:520px;overflow:auto}.error{color:#ae2929}#empty{padding:70px 0;text-align:center;color:#79909f}small{color:#587082;line-height:1.7}#ids{white-space:pre-line;overflow-wrap:anywhere;font-size:12px}a{color:#087e83}#status{overflow-wrap:anywhere}@media(max-width:800px){.grid{grid-template-columns:1fr}main{margin:24px auto}header{flex-wrap:wrap}h1{font-size:24px}th,td{padding:12px 4px}}
-</style>
+.thresholds{margin-top:20px;border-top:1px solid #e6ecef;padding-top:14px}.thresholds summary{cursor:pointer;font-weight:600}.threshold-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.threshold-grid label{font-size:13px}.threshold-grid input{padding:9px}.secondary{background:#eaf4f4;color:#087e83;font-size:14px;padding:10px}.settings-note{font-size:12px;line-height:1.6}#exportStatus{font-size:13px}</style>
 </head>
 <body><main>
 <header><b aria-hidden="true">AI</b><div class="heading"><h1 data-i18n="title">Fundus image analysis</h1><small data-i18n="subtitle">MerMED-6 · Six-disease screening and image quality assessment</small></div><div class="language"><label for="language" data-i18n="language">Language</label><select id="language"><option value="en" selected>English</option><option value="zh">中文</option></select></div></header>
 <p data-i18n="intro">Upload a single-eye fundus image. Image quality is checked before six independent disease predictions are displayed.</p>
-<div class="grid"><section class="card"><h2 data-i18n="uploadTitle">Upload image</h2><form id="form"><label for="file" data-i18n="fileLabel">Fundus image / DICOM</label><input id="file" type="file" accept=".jpg,.jpeg,.png,.bmp,.tif,.tiff,.dcm,.dicom" required><small data-i18n="limits">Single-frame images · Up to 20 MiB and 25 megapixels</small><label for="key" data-i18n="keyLabel">API key (if enabled)</label><input id="key" type="password" autocomplete="off" placeholder="Enter the API key configured on the server"><div id="previewFrame" class="preview-frame"><img id="preview" hidden alt="Uploaded fundus image preview"><span id="previewBadge" class="preview-badge" hidden data-i18n="ungradableBadge">Ungradable</span></div><button id="submit" data-i18n="analyze">Upload and analyze</button></form><p id="status" role="status" aria-live="polite"></p><small data-i18n="privacy">The image is uploaded to this server for analysis. The API key stays in this page only.</small></section>
+<div class="grid"><section class="card"><h2 data-i18n="uploadTitle">Upload image</h2><form id="form"><label for="file" data-i18n="fileLabel">Fundus image / DICOM</label><input id="file" type="file" accept=".jpg,.jpeg,.png,.bmp,.tif,.tiff,.dcm,.dicom" required><small data-i18n="limits">Single-frame images · Up to 20 MiB and 25 megapixels</small><label for="key" data-i18n="keyLabel">API key (if enabled)</label><input id="key" type="password" autocomplete="off" placeholder="Enter the API key configured on the server"><small id="authMode" role="status"></small><details class="thresholds" open><summary data-i18n="thresholdSettings">Threshold settings</summary><p class="settings-note" data-i18n="thresholdHelp"></p><div id="thresholdFields" class="threshold-grid"></div><p class="settings-note" data-i18n="iqaThresholdHelp"></p><button id="resetThresholds" type="button" class="secondary" data-i18n="resetThresholds">Restore server defaults</button></details><div id="previewFrame" class="preview-frame"><img id="preview" hidden alt="Uploaded fundus image preview"><span id="previewBadge" class="preview-badge" hidden data-i18n="ungradableBadge">Ungradable</span></div><button id="submit" disabled data-i18n="analyze">Upload and analyze</button></form><p id="status" role="status" aria-live="polite"></p><small data-i18n="privacy">The image is uploaded to this server for analysis. The API key stays in this page only.</small></section>
 <section class="card"><h2 data-i18n="resultsTitle">Analysis results</h2><div id="empty" data-i18n="empty">Choose an image and select “Upload and analyze”.</div><div id="result" hidden><div id="quality" class="quality" role="status"></div><p id="qualityWarning" class="quality-warning" hidden data-i18n="qualityWarning"></p><div style="overflow:auto"><table id="table"><thead><tr><th data-i18n="disease">Disease</th><th data-i18n="probability">Probability</th><th data-i18n="finding">Result</th></tr></thead><tbody id="rows"></tbody></table></div><p id="ids"></p></div></section></div>
-<p><small data-i18n="disclaimer">For research only. This is not a diagnosis or a medical device. DR and AMD are not graded. DME should be assessed alongside OCT. Disease probabilities are independent and do not sum to 1.</small></p><footer class="footer-links"><a href="/docs" data-i18n="apiDocs">REST API documentation ↗</a><button id="responseToggle" type="button" class="footer-action" aria-expanded="false" aria-controls="apiResponse" data-i18n="apiResponse">REST API response</button></footer>
+<p><small data-i18n="disclaimer">For research only. This is not a diagnosis or a medical device. DR and AMD are not graded. DME should be assessed alongside OCT. Disease probabilities are independent and do not sum to 1.</small></p><footer class="footer-links"><a href="/docs" data-i18n="apiDocs">REST API documentation ↗</a><button id="responseToggle" type="button" class="footer-action" aria-expanded="false" aria-controls="apiResponse" data-i18n="apiResponse">REST API response</button><button id="downloadCsv" type="button" class="footer-action" data-i18n="downloadCsv">Download results CSV</button></footer><p id="exportStatus" role="status"></p>
 <section id="apiResponse" class="api-response" hidden aria-labelledby="responseTitle"><h2 id="responseTitle" data-i18n="apiResponse">REST API response</h2><pre id="rawResponse" tabindex="0"></pre></section>
 </main>
 <script>
@@ -21,6 +21,7 @@
 const $ = id => document.getElementById(id);
 const translations = {
   en: {
+    authDisabled:'API authentication is disabled for testing. No API key is needed.', authEnabled:'API authentication is enabled. Enter the configured API key.', disabledKey:'Not required in test mode', iqaThreshold:'Image quality (poor-quality probability)', iqaThresholdHelp:'If poor-quality probability is greater than or equal to this threshold, the image is marked ungradable. A lower value is stricter. Disease predictions still run. Default: 0.67.', thresholdSettings:'Threshold settings', thresholdHelp:'Values must be greater than 0 and less than 1. These settings apply to your next analysis and are saved in this browser. They do not change server defaults or past results. For diseases, positive means probability ≥ threshold.', resetThresholds:'Restore server defaults', invalidThreshold:'Enter valid thresholds strictly between 0 and 1.', configError:'Could not load server thresholds. Select Restore server defaults to retry.', downloadCsv:'Download results CSV', exportLoading:'Preparing CSV…', exportComplete:'CSV downloaded. Count distinct image_id values for the number of uploaded images; repeat predictions have separate rows.', exportError:'CSV download failed. Please try again.',
     pageTitle:'Fundus AI · Image analysis', title:'Fundus image analysis',
     subtitle:'MerMED-6 · Six-disease screening and image quality assessment', language:'Language',
     intro:'Upload a single-eye fundus image. Image quality is checked before six independent disease predictions are displayed.',
@@ -38,6 +39,7 @@ const translations = {
     diseases:{dr:'Diabetic retinopathy',glaucoma:'Glaucoma',amd:'Age-related macular degeneration',myopia:'Pathologic myopia',cataract:'Cataract',dme:'Diabetic macular edema'}
   },
   zh: {
+    authDisabled:'测试模式：API 认证已关闭，无需填写 API key。', authEnabled:'API 认证已启用，请填写服务端配置的 API key。', disabledKey:'测试模式无需填写', iqaThreshold:'图像质量（低质量概率）', iqaThresholdHelp:'低质量概率大于或等于此阈值时，图像标记为不可判读。阈值越低，质量要求越严格；仍会继续疾病预测。默认值：0.67。', thresholdSettings:'阈值设置', thresholdHelp:'阈值必须大于 0 且小于 1。设置用于下一次分析，并保存在当前浏览器中，不改变服务端默认值或历史结果。疾病概率大于或等于阈值时判为阳性。', resetThresholds:'恢复服务端默认值', invalidThreshold:'请输入大于 0 且小于 1 的有效阈值。', configError:'无法加载服务端阈值，请点击「恢复服务端默认值」重试。', downloadCsv:'下载结果 CSV', exportLoading:'正在准备 CSV…', exportComplete:'CSV 已下载。对 image_id 去重可统计上传图片数；重复预测会分别保留记录。', exportError:'CSV 下载失败，请重试。',
     pageTitle:'眼底 AI · 图像分析', title:'眼底图像分析', subtitle:'MerMED-6 · 六病筛查与图像质量检查', language:'语言',
     intro:'上传单眼眼底图像，先检查图像质量，再显示六个独立疾病预测。', uploadTitle:'上传图像',fileLabel:'眼底图像 / DICOM',limits:'单帧图像 · 最大 20 MiB / 2500 万像素',
     keyLabel:'API Key（如已启用）',keyPlaceholder:'填写服务端配置的 API Key',previewAlt:'上传的眼底图像预览',analyze:'上传并分析',
@@ -51,7 +53,36 @@ const translations = {
     diseases:{dr:'糖尿病视网膜病变',glaucoma:'青光眼',amd:'年龄相关黄斑变性',myopia:'病理性近视',cataract:'白内障',dme:'糖尿病黄斑水肿'}
   }
 };
-let language='en', previewUrl, output=null, statusKey='', failed=false;
+let language='en', previewUrl, output=null, statusKey='', failed=false, defaults=null, exportStatusKey='', authenticationEnabled=false;
+const thresholdStorageKey='fundus-disease-thresholds-v1';
+function thresholdValues(){
+  const values={};
+  for(const name of Object.keys(defaults||{})){
+    const value=Number($('threshold-'+name).value);
+    if(!Number.isFinite(value)||value<=0||value>=1)throw new Error('Invalid threshold');
+    values[name]=value;
+  }
+  if(!Object.keys(values).length)throw new Error('Defaults unavailable');
+  const iqa_threshold=values.iqa_threshold;delete values.iqa_threshold;
+  return {thresholds:values,iqa_threshold};
+}
+function rememberThresholds(){try{const settings=thresholdValues();localStorage.setItem(thresholdStorageKey,JSON.stringify({...settings.thresholds,iqa_threshold:settings.iqa_threshold}));}catch{}}
+async function loadThresholds(restore=false){
+  try{
+    const response=await fetch('/api/v1/config',{cache:'no-store'});if(!response.ok)throw new Error('Config failed');
+    const config=await response.json();authenticationEnabled=config.auth_enabled===true;$('key').disabled=!authenticationEnabled;defaults={...config.thresholds,iqa_threshold:config.iqa_threshold};
+    let saved={};try{saved=JSON.parse(localStorage.getItem(thresholdStorageKey)||'{}')||{};}catch{}
+    $('thresholdFields').replaceChildren();
+    for(const [name,value] of Object.entries(defaults)){
+      const wrapper=document.createElement('div'), label=document.createElement('label'), input=document.createElement('input');
+      input.id='threshold-'+name;input.type='number';input.step='any';input.min='0';input.max='1';input.required=true;
+      input.value=(!restore&&Number.isFinite(saved[name])&&saved[name]>0&&saved[name]<1)?saved[name]:value;
+      input.oninput=rememberThresholds;input.onchange=rememberThresholds;label.htmlFor=input.id;if(name==='iqa_threshold'){label.dataset.i18n='iqaThreshold';wrapper.style.gridColumn='1 / -1';}else{label.dataset.disease=name;}wrapper.append(label,input);$('thresholdFields').append(wrapper);
+    }
+    $('submit').disabled=false;if(restore)rememberThresholds();setStatus('');
+  }catch{$('submit').disabled=true;setStatus('configError',true);}
+}
+$('resetThresholds').onclick=()=>loadThresholds(true);
 const text = key => translations[language][key];
 function renderResult() {
   $('result').hidden = !output;
@@ -80,7 +111,9 @@ function renderResult() {
 function renderLanguage() {
   document.documentElement.lang=language==='zh'?'zh-CN':'en';document.title=text('pageTitle');
   document.querySelectorAll('[data-i18n]').forEach(node=>{node.textContent=text(node.dataset.i18n);});
-  $('key').placeholder=text('keyPlaceholder');$('preview').alt=text('previewAlt');
+  document.querySelectorAll('[data-disease]').forEach(node=>{node.textContent=translations[language].diseases[node.dataset.disease]||node.dataset.disease;});
+  $('exportStatus').textContent=exportStatusKey?text(exportStatusKey):'';
+  $('authMode').textContent=text(authenticationEnabled?'authEnabled':'authDisabled');$('key').placeholder=text(authenticationEnabled?'keyPlaceholder':'disabledKey');$('preview').alt=text('previewAlt');
   $('status').textContent=statusKey?text(statusKey):'';$('status').className=failed?'error':'';renderResult();
 }
 function setStatus(key,isError=false){statusKey=key;failed=isError;renderLanguage();}
@@ -93,9 +126,11 @@ $('file').onchange=()=>{
 $('form').onsubmit=async event=>{
   event.preventDefault();const file=$('file').files[0];if(!file)return;
   if(file.size>20*1024*1024){setStatus('tooLarge',true);return;}
+  let thresholds;try{thresholds=thresholdValues();rememberThresholds();}catch{setStatus('invalidThreshold',true);return;}
+  document.querySelectorAll('#thresholdFields input, #resetThresholds').forEach(node=>node.disabled=true);
   $('submit').disabled=true;$('file').disabled=true;output=null;$('empty').hidden=true;setStatus('processing');
   try{
-    const data=new FormData();data.append('file',file);const headers={};if($('key').value)headers['X-API-Key']=$('key').value;
+    const data=new FormData();data.append('file',file);data.append('thresholds',JSON.stringify(thresholds.thresholds));data.append('iqa_threshold',String(thresholds.iqa_threshold));const headers={};if(authenticationEnabled&&$('key').value)headers['X-API-Key']=$('key').value;
     const response=await fetch('/api/v1/predict',{method:'POST',headers,body:data});
     if(!response.ok){const errors={401:'unauthorized',413:'tooLarge',422:'invalidImage',500:'modelError',503:'busy'};setStatus(errors[response.status]||'requestError',true);$('empty').hidden=false;return;}
     output=await response.json();setStatus(output.quality.gradable?'completed':'completedWarning');
@@ -103,13 +138,25 @@ $('form').onsubmit=async event=>{
       try{const preview=await fetch(`/api/v1/images/${output.image_id}/preview`,{headers});if(preview.ok){if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(await preview.blob());$('preview').src=previewUrl;$('preview').hidden=false;renderResult();}}catch{/* Preview failure does not invalidate inference. */}
     }
   }catch{output=null;setStatus('networkError',true);$('empty').hidden=false;}
-  finally{$('submit').disabled=false;$('file').disabled=false;}
+  finally{$('submit').disabled=false;$('file').disabled=false;document.querySelectorAll('#thresholdFields input, #resetThresholds').forEach(node=>node.disabled=false);}
 };
 $('responseToggle').onclick=()=>{
   const expanded=$('responseToggle').getAttribute('aria-expanded')!=='true';
   $('responseToggle').setAttribute('aria-expanded',String(expanded));
   $('apiResponse').hidden=!expanded;
 };
-renderLanguage();
+$('downloadCsv').onclick=async()=>{
+  $('downloadCsv').disabled=true;exportStatusKey='exportLoading';renderLanguage();
+  try{
+    const headers={};if(authenticationEnabled&&$('key').value)headers['X-API-Key']=$('key').value;
+    const response=await fetch('/api/v1/reports/results.csv',{headers,cache:'no-store'});
+    if(!response.ok){exportStatusKey=response.status===401?'unauthorized':'exportError';return;}
+    const url=URL.createObjectURL(await response.blob()), link=document.createElement('a');
+    link.href=url;link.download='results.csv';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    exportStatusKey='exportComplete';
+  }catch{exportStatusKey='exportError';}
+  finally{$('downloadCsv').disabled=false;renderLanguage();}
+};
+renderLanguage();loadThresholds();
 </script>
 </body></html>
